@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>GPS Tracker Dashboard</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+    }
+
+    #map {
+      height: 100vh;
+      width: 100vw;
+    }
+
+    #panel {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      width: 370px;
+      background: white;
+      padding: 15px;
+      z-index: 10;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.25);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    input, button {
+      width: 100%;
+      margin-top: 8px;
+      padding: 8px;
+      box-sizing: border-box;
+    }
+
+    button {
+      cursor: pointer;
+      background: #1a73e8;
+      color: white;
+      border: none;
+      border-radius: 4px;
+    }
+
+    .danger {
+      background: #d93025;
+    }
+
+    .warning {
+      background: #fbbc04;
+      color: black;
+    }
+
+    .small {
+      font-size: 12px;
+      color: #555;
+    }
+
+    .fence-item, .alert-item {
+      border-top: 1px solid #ddd;
+      margin-top: 10px;
+      padding-top: 10px;
+      font-size: 13px;
+    }
+
+    #alertBox {
+      position: absolute;
+      top: 15px;
+      right: 15px;
+      background: #d93025;
+      color: white;
+      padding: 15px;
+      border-radius: 8px;
+      z-index: 20;
+      display: none;
+      max-width: 360px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+    }
+
+    .chart-card {
+      margin-top: 10px;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      background: #fafafa;
+    }
+
+    .chart-wrap {
+      height: 220px;
+      width: 100%;
+    }
+
+    .map-note {
+      font-size: 12px;
+      color: #555;
+      margin-top: 6px;
+    }
+
+    .route-controls {
+      margin-top: 10px;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      background: #fafafa;
+    }
+
+    .route-controls label {
+      display: block;
+      margin-top: 8px;
+      font-size: 12px;
+      color: #555;
+    }
+
+    .route-controls select {
+      width: 100%;
+      margin-top: 6px;
+      padding: 8px;
+      box-sizing: border-box;
+    }
+
+    #routeSummary {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 6px;
+      background: #eef3fd;
+      font-size: 12px;
+      line-height: 1.5;
+      display: none;
+    }
+  </style>
+</head>
+
+<body>
+
+<div id="panel">
+  <h3>GPS Tracker Dashboard</h3>
+
+  <label class="small"><strong>Select Tracker</strong></label>
+  <select id="trackerSelect" onchange="changeTracker()" style="width:100%; padding:8px; margin-top:8px; margin-bottom:10px; box-sizing:border-box;">
+    <option value="7026279086">Tracker 7026279086</option>
+    <option value="7026300658">Tracker 7026300658</option>
+  </select>
+
+  <div id="trackerStatusBox" style="padding:10px; border-radius:6px; background:#eee; margin-bottom:10px;">
+    <strong>Status:</strong> <span id="trackerStatus">Checking...</span><br>
+    <strong>Last update:</strong> <span id="trackerLastUpdate">---</span><br>
+    <strong>Age:</strong> <span id="trackerAge">---</span><br>
+    <strong>GPS:</strong> <span id="trackerGps">---</span><br>
+    <strong>Speed:</strong> <span id="trackerSpeed">---</span> km/h<br>
+    <strong>Battery:</strong> <span id="batteryValue">---</span>%
+  </div>
+
+  <p class="small">
+    Normal mode shows only the latest tracker location. Click Replay Route to show journey history.
+  </p>
+
+  <button onclick="reloadLatestLocation()">Refresh Current Location</button>
+
+  <div class="route-controls">
+    <button onclick="showReplayRoute()" class="warning">Replay Full Route</button>
+    <button onclick="showSpeedOnRoute()" class="warning">Show Speed, Date & Time</button>
+    <button onclick="showStops()" class="warning">Show Stops / Time Spent</button>
+
+    <label for="minimumStopMinutes"><strong>Minimum stop duration</strong></label>
+    <select id="minimumStopMinutes">
+      <option value="10">10 minutes</option>
+      <option value="15" selected>15 minutes</option>
+      <option value="30">30 minutes</option>
+      <option value="60">1 hour</option>
+      <option value="120">2 hours</option>
+    </select>
+
+    <button onclick="clearSpeedRoute()">Hide Speed & Time Labels</button>
+    <button onclick="clearStops()">Hide Stop Markers</button>
+    <button onclick="clearRoute()">Hide All Route Details</button>
+    <div id="routeSummary"></div>
+  </div>
+
+  <hr>
+
+  <h4>Create Round Geofence</h4>
+
+  <input id="fenceName" placeholder="Fence name e.g. CAMWATER Bonanjo" />
+
+  <button onclick="findFenceLocation()">Find Location</button>
+
+  <p class="small">
+    Type a place name, click Find Location, then enter the radius. If search fails, click directly on the map.
+  </p>
+
+  <input id="latitude" type="number" step="any" placeholder="Latitude" />
+  <input id="longitude" type="number" step="any" placeholder="Longitude" />
+  <input id="radiusMeters" type="number" placeholder="Radius in meters e.g. 300" />
+
+  <p id="locationInfo" class="small">No fence center selected.</p>
+
+  <button onclick="saveFence()">Add Round Fence</button>
+
+  <h4>Saved Fences</h4>
+  <div id="fenceList"></div>
+
+  <h4>Latest Alerts</h4>
+  <div id="alertList"></div>
+
+  <hr>
+
+  <h4>Tracker Speed Graph</h4>
+  <p class="small">Shows today's speed records for the selected tracker. Status stays online/connected even when GPS is stale.</p>
+  <div class="chart-card">
+    <div class="chart-wrap">
+      <canvas id="speedChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<div id="alertBox"></div>
+<div id="map"></div>
+
+<script>
+  let TARGET_TRACKER_ID = localStorage.getItem("selectedTrackerId") || "7026279086";
+  const CAMEROON_TIMEZONE = "Africa/Douala";
+
+  let map;
+  let geocoder;
+
+let currentTrackerMarker = null;
+let currentTruckMarker = null;
+let currentInfoWindow = null;
+
+  let routeLine = null;
+  let routeMarkers = [];
+  let speedRouteLine = null;
+  let speedMarkers = [];
+  let stopMarkers = [];
+  let stopCircles = [];
+
+  let fenceCircles = [];
+  let fenceMarkers = [];
+  let previewCircle = null;
+  let previewMarker = null;
+
+  let lastAlertCount = 0;
+  let speedChart = null;
+
+  function changeTracker() {
+    const select = document.getElementById("trackerSelect");
+    TARGET_TRACKER_ID = select.value;
+    localStorage.setItem("selectedTrackerId", TARGET_TRACKER_ID);
+
+    if (currentTrackerMarker) {
+      currentTrackerMarker.setMap(null);
+      currentTrackerMarker = null;
+    }
+
+    if (currentTruckMarker) {
+      currentTruckMarker.setMap(null);
+      currentTruckMarker = null;
+    }
+
+    if (currentInfoWindow) {
+      currentInfoWindow.close();
+      currentInfoWindow = null;
+    }
+
+    clearRoute();
+    clearSpeedRoute();
+    reloadLatestLocation();
+    loadSpeedGraph();
+    loadAlerts();
+  }
+
+  function initMap() {
+    geocoder = new google.maps.Geocoder();
+
+    map = new google.maps.Map(document.getElementById("map"), {
+      center: { lat: 4.04, lng: 9.70 },
+      zoom: 14,
+      mapTypeId: "roadmap",
+      mapTypeControl: true,
+      streetViewControl: true,
+      fullscreenControl: true
+    });
+
+    map.addListener("click", (event) => {
+      const lat = event.latLng.lat();
+      const lng = event.latLng.lng();
+
+      document.getElementById("latitude").value = lat;
+      document.getElementById("longitude").value = lng;
+      document.getElementById("locationInfo").innerText =
+        `Selected from map: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+
+      drawPreviewFence();
+    });
+
+    document.getElementById("trackerSelect").value = TARGET_TRACKER_ID;
+
+    reloadLatestLocation();
+    loadFences();
+    loadAlerts();
+    loadSpeedGraph();
+
+    setInterval(reloadLatestLocation, 30000);
+    setInterval(loadAlerts, 30000);
+    setInterval(loadSpeedGraph, 30000);
+  }
+
+  function formatCameroonDateTime(value) {
+    if (!value) return "---";
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "---";
+
+    return date.toLocaleString("en-GB", {
+      timeZone: CAMEROON_TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  }
+
+  function updateTrackerStatus(point) {
+    const statusBox = document.getElementById("trackerStatusBox");
+    const statusText = document.getElementById("trackerStatus");
+    const lastUpdateText = document.getElementById("trackerLastUpdate");
+    const ageText = document.getElementById("trackerAge");
+    const gpsText = document.getElementById("trackerGps");
+    const speedText = document.getElementById("trackerSpeed");
+    const batteryText = document.getElementById("batteryValue");
+
+    if (!point || !point.receivedAt) {
+      statusBox.style.background = "#fff4ce";
+      statusText.innerText = "ONLINE / CONNECTED - WAITING FOR GPS";
+      lastUpdateText.innerText = "No GPS packet found yet";
+      ageText.innerText = "Waiting for tracker data";
+      gpsText.innerText = "No GPS packet yet";
+      speedText.innerText = "0";
+      batteryText.innerText = "---";
+      return;
+    }
+
+    const receivedTime = new Date(point.receivedAt);
+    const now = new Date();
+    const ageSeconds = Math.floor((now - receivedTime) / 1000);
+    const ageMinutes = Math.floor(ageSeconds / 60);
+
+    let status = "ONLINE / LIVE GPS";
+    let bg = "#e6f4ea";
+
+    if (!point.gpsValid) {
+      status = "ONLINE / CONNECTED - GPS FIXING";
+      bg = "#fff4ce";
+    } else if (ageSeconds > 1800) {
+      status = "ONLINE / CONNECTED - LAST GPS OLD";
+      bg = "#fff4ce";
+    } else if (ageSeconds > 90) {
+      status = "ONLINE / CONNECTED";
+      bg = "#e6f4ea";
+    }
+
+    statusBox.style.background = bg;
+    statusText.innerText = status;
+    lastUpdateText.innerText = formatCameroonDateTime(point.receivedAt);
+    ageText.innerText =
+      ageSeconds < 60 ? `${ageSeconds} seconds ago` : `${ageMinutes} minutes ago`;
+    gpsText.innerText = point.gpsValid ? "Valid GPS" : "GPS fixing / temporary invalid";
+    speedText.innerText = `${point.speed || 0}`;
+    
+    const batteryPercent = point.batteryPercent || point.battery || point.batteryLevel || "---";
+    batteryText.innerText = batteryPercent === "---" ? "---" : batteryPercent;
+  }
+
+  async function reloadLatestLocation() {
+    try {
+      const response = await fetch(`/latest-location?deviceId=${TARGET_TRACKER_ID}&_=${Date.now()}`, { cache: "no-store" });
+      const point = await response.json();
+
+      updateTrackerStatus(point);
+
+      if (!point || !point.latitude || !point.longitude) return;
+
+      const position = {
+        lat: Number(point.latitude),
+        lng: Number(point.longitude)
+      };
+
+    if (!currentTrackerMarker) {
+currentTruckMarker = new google.maps.Marker({
+  map,
+  position,
+  title: "Container",
+  zIndex: 1,
+  icon: {
+    url: "/assets/container-icon.webp",
+    scaledSize: new google.maps.Size(58, 58),
+    anchor: new google.maps.Point(29, 29)
+  }
+});
+
+currentTrackerMarker = new google.maps.Marker({
+  map,
+  position,
+  title: `Tracker ${point.deviceId || ""}`,
+  zIndex: 999,
+  icon: {
+    url: "http://maps.google.com/mapfiles/ms/icons/blue-dot.png",
+    scaledSize: new google.maps.Size(42, 42),
+    anchor: new google.maps.Point(21, 42)
+  }
+});
+
+  map.setCenter(position);
+  map.setZoom(16);
+
+} else {
+
+  currentTrackerMarker.setPosition(position);
+
+  if (currentTruckMarker) {
+    currentTruckMarker.setPosition(position);
+  }
+}
+
+      if (currentInfoWindow) {
+        currentInfoWindow.close();
+      }
+
+      currentInfoWindow = new google.maps.InfoWindow({
+        content: `
+          <strong>Current Tracker Location</strong><br>
+          <strong>Tracker:</strong> ${point.deviceId || "Unknown"}<br>
+          <strong>Date:</strong> ${point.date || ""}<br>
+          <strong>Time:</strong> ${point.time || ""}<br>
+          <strong>Received:</strong> ${formatCameroonDateTime(point.receivedAt)}<br>
+          <strong>GPS:</strong> ${point.gpsValid ? "Valid" : "Invalid"}<br>
+          <strong>Speed:</strong> ${point.speed || 0} km/h<br>
+          <strong>Battery:</strong> ${point.batteryPercent || point.battery || "---"}%<br>
+          <strong>Lat:</strong> ${point.latitude}<br>
+          <strong>Lng:</strong> ${point.longitude}
+        `
+      });
+
+      currentTrackerMarker.addListener("click", () => {
+        currentInfoWindow.open(map, currentTrackerMarker);
+      });
+
+    } catch (error) {
+      console.error("Failed to load latest location:", error);
+      updateTrackerStatus(null);
+    }
+  }
+
+  async function loadSpeedGraph() {
+    try {
+      const response = await fetch(`/gps-data?deviceId=${TARGET_TRACKER_ID}&_=${Date.now()}`, { cache: "no-store" });
+      const data = await response.json();
+
+      const todayCameroon = new Date().toLocaleDateString("en-GB", {
+        timeZone: CAMEROON_TIMEZONE
+      });
+
+      const validData = data
+        .filter(point => {
+          const isTargetTracker = point.deviceId === TARGET_TRACKER_ID;
+          if (!isTargetTracker || !point.gpsValid || !point.latitude || !point.longitude || !point.receivedAt) {
+            return false;
+          }
+
+          const pointDate = new Date(point.receivedAt).toLocaleDateString("en-GB", {
+            timeZone: CAMEROON_TIMEZONE
+          });
+
+          return pointDate === todayCameroon;
+        });
+
+      const labels = validData.map(point => {
+        const date = new Date(point.receivedAt);
+        if (Number.isNaN(date.getTime())) return point.time || "";
+
+        return date.toLocaleTimeString("en-GB", {
+          timeZone: CAMEROON_TIMEZONE,
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit"
+        });
+      });
+
+      const speeds = validData.map(point => Number(point.speed || 0));
+
+      const canvas = document.getElementById("speedChart");
+      if (!canvas) return;
+
+      if (speedChart) {
+        speedChart.destroy();
+      }
+
+      speedChart = new Chart(canvas, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [{
+            label: "Speed km/h",
+            data: speeds,
+            borderWidth: 2,
+            tension: 0.3,
+            pointRadius: 3
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: {
+              beginAtZero: true,
+              title: {
+                display: true,
+                text: "km/h"
+              }
+            },
+            x: {
+              title: {
+                display: true,
+                text: "Cameroon time"
+              }
+            }
+          },
+          plugins: {
+            legend: {
+              display: true
+            },
+            tooltip: {
+              callbacks: {
+                afterBody: function(context) {
+                  const index = context[0].dataIndex;
+                  const point = validData[index];
+                  if (!point) return "";
+                  return [
+                    `Tracker: ${point.deviceId || "Unknown"}`,
+                    `Lat: ${point.latitude}`,
+                    `Lng: ${point.longitude}`
+                  ];
+                }
+              }
+            }
+          }
+        }
+      });
+
+    } catch (error) {
+      console.error("Failed to load speed graph:", error);
+    }
+  }
+
+  function getTodayTrackerPoints(data) {
+    const todayCameroon = new Date().toLocaleDateString("en-GB", {
+      timeZone: CAMEROON_TIMEZONE
+    });
+
+    return data
+      .filter(point => {
+        if (!point || point.deviceId !== TARGET_TRACKER_ID) return false;
+        if (!point.gpsValid || !point.latitude || !point.longitude || !point.receivedAt) return false;
+
+        const pointDate = new Date(point.receivedAt).toLocaleDateString("en-GB", {
+          timeZone: CAMEROON_TIMEZONE
+        });
+
+        return pointDate === todayCameroon;
+      })
+      .sort((a, b) => new Date(a.receivedAt) - new Date(b.receivedAt));
+  }
+
+  function formatSpeedPointTime(point) {
+    if (!point || !point.receivedAt) return point && point.time ? point.time : "";
+
+    const date = new Date(point.receivedAt);
+    if (Number.isNaN(date.getTime())) return point.time || "";
+
+    return date.toLocaleTimeString("en-GB", {
+      timeZone: CAMEROON_TIMEZONE,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  }
+
+  function pointTimestamp(point) {
+    if (!point) return null;
+
+    if (point.date && point.time) {
+      const trackerDate = new Date(`${point.date}T${point.time}Z`);
+      if (!Number.isNaN(trackerDate.getTime())) return trackerDate;
+    }
+
+    if (point.receivedAt) {
+      const receivedDate = new Date(point.receivedAt);
+      if (!Number.isNaN(receivedDate.getTime())) return receivedDate;
+    }
+
+    return null;
+  }
+
+  function formatDuration(milliseconds) {
+    if (!Number.isFinite(milliseconds) || milliseconds < 0) return "---";
+
+    const totalSeconds = Math.round(milliseconds / 1000);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    const parts = [];
+    if (days) parts.push(`${days}d`);
+    if (hours) parts.push(`${hours}h`);
+    if (minutes) parts.push(`${minutes}m`);
+    if (seconds || parts.length === 0) parts.push(`${seconds}s`);
+    return parts.join(" ");
+  }
+
+  function haversineDistanceMeters(a, b) {
+    const earthRadius = 6371000;
+    const toRadians = value => value * Math.PI / 180;
+    const lat1 = toRadians(Number(a.latitude));
+    const lat2 = toRadians(Number(b.latitude));
+    const deltaLat = toRadians(Number(b.latitude) - Number(a.latitude));
+    const deltaLng = toRadians(Number(b.longitude) - Number(a.longitude));
+
+    const h = Math.sin(deltaLat / 2) ** 2 +
+      Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLng / 2) ** 2;
+
+    return earthRadius * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  function getTrackerHistoryPoints(data) {
+    return data
+      .filter(point => {
+        if (!point || point.deviceId !== TARGET_TRACKER_ID) return false;
+        if (!point.gpsValid || !point.latitude || !point.longitude) return false;
+        return Boolean(pointTimestamp(point));
+      })
+      .sort((a, b) => pointTimestamp(a) - pointTimestamp(b));
+  }
+
+  function formatTrackerPointDateTime(point) {
+    const timestamp = pointTimestamp(point);
+    if (!timestamp) return "---";
+
+    return timestamp.toLocaleString("en-GB", {
+      timeZone: CAMEROON_TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  }
+
+  function updateRouteSummary(html) {
+    const summary = document.getElementById("routeSummary");
+    if (!summary) return;
+    summary.innerHTML = html;
+    summary.style.display = "block";
+  }
+
+  async function showSpeedOnRoute() {
+    clearSpeedRoute();
+
+    try {
+      const response = await fetch(`/gps-data?deviceId=${TARGET_TRACKER_ID}&_=${Date.now()}`, { cache: "no-store" });
+      const data = await response.json();
+      const points = getTrackerHistoryPoints(data);
+
+      if (points.length < 2) {
+        alert("Not enough tracker history to show speed and time on the route.");
+        return;
+      }
+
+      const route = points.map(point => ({
+        lat: Number(point.latitude),
+        lng: Number(point.longitude)
+      }));
+
+      speedRouteLine = new google.maps.Polyline({
+        path: route,
+        geodesic: true,
+        strokeColor: "#1a73e8",
+        strokeOpacity: 1.0,
+        strokeWeight: 5
+      });
+
+      speedRouteLine.setMap(map);
+
+      const maxLabels = 100;
+      const step = Math.max(1, Math.ceil(points.length / maxLabels));
+
+      points.forEach((point, index) => {
+        if (index % step !== 0 && index !== points.length - 1) return;
+
+        const previousPoint = index > 0 ? points[index - 1] : null;
+        const currentTime = pointTimestamp(point);
+        const previousTime = previousPoint ? pointTimestamp(previousPoint) : null;
+        const intervalMs = currentTime && previousTime ? currentTime - previousTime : 0;
+        const intervalDistance = previousPoint ? haversineDistanceMeters(previousPoint, point) : 0;
+
+        const position = {
+          lat: Number(point.latitude),
+          lng: Number(point.longitude)
+        };
+
+        const speed = Number(point.speed || 0);
+        const shortTime = currentTime.toLocaleTimeString("en-GB", {
+          timeZone: CAMEROON_TIMEZONE,
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+        const labelText = `${speed.toFixed(1)} km/h • ${shortTime}`;
+
+        const marker = new google.maps.Marker({
+          map,
+          position,
+          title: `${labelText} on ${formatTrackerPointDateTime(point)}`,
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: 6,
+            fillColor: "#ffffff",
+            fillOpacity: 1,
+            strokeColor: "#1a73e8",
+            strokeWeight: 2
+          },
+          label: {
+            text: labelText,
+            color: "#111111",
+            fontSize: "10px",
+            fontWeight: "bold"
+          }
+        });
+
+        const intervalStart = previousPoint ? formatTrackerPointDateTime(previousPoint) : "Journey start";
+        const info = new google.maps.InfoWindow({
+          content: `
+            <strong>Route Interval</strong><br>
+            <strong>Tracker:</strong> ${point.deviceId || "Unknown"}<br>
+            <strong>From:</strong> ${intervalStart}<br>
+            <strong>To:</strong> ${formatTrackerPointDateTime(point)}<br>
+            <strong>Interval duration:</strong> ${previousPoint ? formatDuration(intervalMs) : "Journey start"}<br>
+            <strong>Interval distance:</strong> ${previousPoint ? `${intervalDistance.toFixed(0)} metres` : "---"}<br>
+            <strong>Recorded speed:</strong> ${speed.toFixed(1)} km/h<br>
+            <strong>Latitude:</strong> ${point.latitude}<br>
+            <strong>Longitude:</strong> ${point.longitude}
+          `
+        });
+
+        marker.addListener("click", () => {
+          info.open(map, marker);
+        });
+
+        speedMarkers.push(marker);
+      });
+
+      const firstTime = pointTimestamp(points[0]);
+      const lastTime = pointTimestamp(points[points.length - 1]);
+      updateRouteSummary(`
+        <strong>Speed and time route</strong><br>
+        Points analysed: ${points.length.toLocaleString("en-GB")}<br>
+        Start: ${formatTrackerPointDateTime(points[0])}<br>
+        End: ${formatTrackerPointDateTime(points[points.length - 1])}<br>
+        Total recorded period: ${formatDuration(lastTime - firstTime)}
+      `);
+
+      const bounds = new google.maps.LatLngBounds();
+      route.forEach(point => bounds.extend(point));
+      map.fitBounds(bounds);
+
+    } catch (error) {
+      console.error("Failed to show speed route:", error);
+      alert("Could not show speed and time on route.");
+    }
+  }
+
+  function clearSpeedRoute() {
+    speedMarkers.forEach(marker => marker.setMap(null));
+    speedMarkers = [];
+
+    if (speedRouteLine) {
+      speedRouteLine.setMap(null);
+      speedRouteLine = null;
+    }
+  }
+
+  function detectStops(points, minimumMinutes = 15, radiusMeters = 250) {
+    const stops = [];
+    if (points.length < 2) return stops;
+
+    let startIndex = 0;
+
+    while (startIndex < points.length - 1) {
+      let endIndex = startIndex + 1;
+      const anchor = points[startIndex];
+
+      while (endIndex < points.length) {
+        const distance = haversineDistanceMeters(anchor, points[endIndex]);
+        if (distance > radiusMeters) break;
+        endIndex += 1;
+      }
+
+      const lastInsideIndex = endIndex - 1;
+      const startTime = pointTimestamp(points[startIndex]);
+      const endTime = pointTimestamp(points[lastInsideIndex]);
+      const durationMs = endTime - startTime;
+
+      if (durationMs >= minimumMinutes * 60 * 1000) {
+        const stopPoints = points.slice(startIndex, lastInsideIndex + 1);
+        const averageLatitude = stopPoints.reduce((sum, p) => sum + Number(p.latitude), 0) / stopPoints.length;
+        const averageLongitude = stopPoints.reduce((sum, p) => sum + Number(p.longitude), 0) / stopPoints.length;
+
+        stops.push({
+          arrivalPoint: points[startIndex],
+          departurePoint: points[lastInsideIndex],
+          arrivalTime: startTime,
+          departureTime: endTime,
+          durationMs,
+          latitude: averageLatitude,
+          longitude: averageLongitude,
+          pointCount: stopPoints.length
+        });
+
+        startIndex = lastInsideIndex + 1;
+      } else {
+        startIndex += 1;
+      }
+    }
+
+    return stops;
+  }
+
+  async function reverseGeocodeStop(stop, elementId) {
+    try {
+      geocoder.geocode({ location: { lat: stop.latitude, lng: stop.longitude } }, (results, status) => {
+        const target = document.getElementById(elementId);
+        if (!target) return;
+
+        if (status === "OK" && results && results[0]) {
+          target.innerText = results[0].formatted_address;
+        } else {
+          target.innerText = "Location name unavailable";
+        }
+      });
+    } catch (error) {
+      console.error("Reverse geocoding failed:", error);
+    }
+  }
+
+  async function showStops() {
+    clearStops();
+
+    try {
+      const minimumMinutes = Number(document.getElementById("minimumStopMinutes").value || 15);
+      const response = await fetch(`/gps-data?deviceId=${TARGET_TRACKER_ID}&_=${Date.now()}`, { cache: "no-store" });
+      const data = await response.json();
+      const points = getTrackerHistoryPoints(data);
+      const stops = detectStops(points, minimumMinutes, 250);
+
+      if (stops.length === 0) {
+        alert(`No stops of ${minimumMinutes} minutes or longer were detected.`);
+        return;
+      }
+
+      stops.forEach((stop, index) => {
+        const position = { lat: stop.latitude, lng: stop.longitude };
+        const locationElementId = `stop-location-${Date.now()}-${index}`;
+
+        const marker = new google.maps.Marker({
+          map,
+          position,
+          title: `Stop ${index + 1}: ${formatDuration(stop.durationMs)}`,
+          label: {
+            text: String(index + 1),
+            color: "#ffffff",
+            fontWeight: "bold"
+          },
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: 14,
+            fillColor: stop.durationMs >= 8 * 60 * 60 * 1000 ? "#8e24aa" : "#d93025",
+            fillOpacity: 1,
+            strokeColor: "#ffffff",
+            strokeWeight: 2
+          }
+        });
+
+        const circle = new google.maps.Circle({
+          map,
+          center: position,
+          radius: 250,
+          strokeColor: "#d93025",
+          strokeOpacity: 0.7,
+          strokeWeight: 1,
+          fillColor: "#d93025",
+          fillOpacity: 0.08
+        });
+
+        const info = new google.maps.InfoWindow({
+          content: `
+            <strong>Stop ${index + 1}</strong><br>
+            <strong>Location:</strong> <span id="${locationElementId}">Finding place name...</span><br>
+            <strong>Arrival:</strong> ${formatTrackerPointDateTime(stop.arrivalPoint)}<br>
+            <strong>Departure:</strong> ${formatTrackerPointDateTime(stop.departurePoint)}<br>
+            <strong>Time spent:</strong> ${formatDuration(stop.durationMs)}<br>
+            <strong>GPS records:</strong> ${stop.pointCount}<br>
+            <strong>Latitude:</strong> ${stop.latitude.toFixed(6)}<br>
+            <strong>Longitude:</strong> ${stop.longitude.toFixed(6)}
+          `
+        });
+
+        marker.addListener("click", () => {
+          info.open(map, marker);
+          google.maps.event.addListenerOnce(info, "domready", () => {
+            reverseGeocodeStop(stop, locationElementId);
+          });
+        });
+
+        stopMarkers.push(marker);
+        stopCircles.push(circle);
+      });
+
+      const totalStopTime = stops.reduce((sum, stop) => sum + stop.durationMs, 0);
+      updateRouteSummary(`
+        <strong>Detected stops</strong><br>
+        Minimum duration: ${minimumMinutes} minutes<br>
+        Stops detected: ${stops.length}<br>
+        Combined time stopped: ${formatDuration(totalStopTime)}<br>
+        Purple markers indicate stops of 8 hours or longer.
+      `);
+
+      const bounds = new google.maps.LatLngBounds();
+      stopMarkers.forEach(marker => bounds.extend(marker.getPosition()));
+      map.fitBounds(bounds);
+
+    } catch (error) {
+      console.error("Failed to show stops:", error);
+      alert("Could not analyse stops.");
+    }
+  }
+
+  function clearStops() {
+    stopMarkers.forEach(marker => marker.setMap(null));
+    stopMarkers = [];
+    stopCircles.forEach(circle => circle.setMap(null));
+    stopCircles = [];
+  }
+
+  async function showReplayRoute() {
+    clearRoute();
+
+    try {
+      const response = await fetch(`/gps-data?deviceId=${TARGET_TRACKER_ID}&_=${Date.now()}`, { cache: "no-store" });
+      const data = await response.json();
+      const historyPoints = getTrackerHistoryPoints(data);
+
+      const route = [];
+      const markerStep = Math.max(1, Math.ceil(historyPoints.length / 250));
+
+      historyPoints.forEach((point, pointIndex) => {
+
+        const position = {
+          lat: Number(point.latitude),
+          lng: Number(point.longitude)
+        };
+
+        route.push(position);
+
+        if (pointIndex % markerStep !== 0 && pointIndex !== historyPoints.length - 1) return;
+
+        const marker = new google.maps.Marker({
+          map,
+          position,
+          title: `${point.deviceId || "Tracker"} - ${formatTrackerPointDateTime(point)}`,
+          icon: {
+            url: "http://maps.google.com/mapfiles/ms/icons/yellow-dot.png"
+          }
+        });
+
+        const info = new google.maps.InfoWindow({
+          content: `
+            <strong>Replay Point</strong><br>
+            Device: ${point.deviceId || "Unknown"}<br>
+            Tracker date/time: ${formatTrackerPointDateTime(point)}<br>
+            Server received: ${formatCameroonDateTime(point.receivedAt)}<br>
+            Speed: ${point.speed || 0} km/h<br>
+            Lat: ${point.latitude}<br>
+            Lng: ${point.longitude}
+          `
+        });
+
+        marker.addListener("click", () => {
+          info.open(map, marker);
+        });
+
+        routeMarkers.push(marker);
+      });
+
+      if (route.length > 1) {
+        routeLine = new google.maps.Polyline({
+          path: route,
+          geodesic: true,
+          strokeColor: "#1a73e8",
+          strokeOpacity: 1.0,
+          strokeWeight: 4
+        });
+
+        routeLine.setMap(map);
+
+        const bounds = new google.maps.LatLngBounds();
+        route.forEach(point => bounds.extend(point));
+        map.fitBounds(bounds);
+      } else {
+        alert("Not enough GPS data to replay route.");
+      }
+
+    } catch (error) {
+      console.error("Failed to replay route:", error);
+      alert("Could not load route data.");
+    }
+  }
+
+  function clearRoute() {
+    clearSpeedRoute();
+    clearStops();
+    const summary = document.getElementById("routeSummary");
+    if (summary) summary.style.display = "none";
+    routeMarkers.forEach(marker => marker.setMap(null));
+    routeMarkers = [];
+
+    if (routeLine) {
+      routeLine.setMap(null);
+      routeLine = null;
+    }
+  }
+
+  function findFenceLocation() {
+    const name = document.getElementById("fenceName").value.trim();
+
+    if (!name) {
+      alert("Enter a location/fence name first.");
+      return;
+    }
+
+    const service = new google.maps.places.PlacesService(map);
+
+    const request = {
+      query: `${name}, Douala, Cameroon`,
+      fields: ["name", "geometry", "formatted_address"]
+    };
+
+    service.findPlaceFromQuery(request, (results, status) => {
+      if (status === google.maps.places.PlacesServiceStatus.OK && results[0]) {
+        const place = results[0];
+        const location = place.geometry.location;
+
+        const lat = location.lat();
+        const lng = location.lng();
+
+        document.getElementById("latitude").value = lat;
+        document.getElementById("longitude").value = lng;
+        document.getElementById("locationInfo").innerText =
+          place.formatted_address || place.name;
+
+        map.setCenter({ lat, lng });
+        map.setZoom(17);
+
+        drawPreviewFence();
+      } else {
+        fallbackGeocode(name);
+      }
+    });
+  }
+
+  function fallbackGeocode(name) {
+    const searchQueries = [
+      `${name}, Douala, Cameroon`,
+      `${name}, Cameroon`,
+      name
+    ];
+
+    tryGeocode(searchQueries, 0);
+  }
+
+  function tryGeocode(queries, index) {
+    if (index >= queries.length) {
+      alert("Location not found. Please click the fence center directly on the map.");
+      return;
+    }
+
+    geocoder.geocode({ address: queries[index] }, (results, status) => {
+      if (status === "OK" && results[0]) {
+        const location = results[0].geometry.location;
+        const lat = location.lat();
+        const lng = location.lng();
+
+        document.getElementById("latitude").value = lat;
+        document.getElementById("longitude").value = lng;
+        document.getElementById("locationInfo").innerText =
+          results[0].formatted_address;
+
+        map.setCenter({ lat, lng });
+        map.setZoom(17);
+
+        drawPreviewFence();
+      } else {
+        tryGeocode(queries, index + 1);
+      }
+    });
+  }
+
+  function drawPreviewFence() {
+    const lat = Number(document.getElementById("latitude").value);
+    const lng = Number(document.getElementById("longitude").value);
+    const radius = Number(document.getElementById("radiusMeters").value || 300);
+
+    if (!lat || !lng) return;
+
+    if (previewCircle) previewCircle.setMap(null);
+    if (previewMarker) previewMarker.setMap(null);
+
+    previewMarker = new google.maps.Marker({
+      map,
+      position: { lat, lng },
+      title: "Fence Center"
+    });
+
+    previewCircle = new google.maps.Circle({
+      map,
+      center: { lat, lng },
+      radius,
+      strokeColor: "#ff0000",
+      strokeOpacity: 0.9,
+      strokeWeight: 2,
+      fillColor: "#ff0000",
+      fillOpacity: 0.15
+    });
+
+    map.setCenter({ lat, lng });
+  }
+
+  document.addEventListener("input", (event) => {
+    if (
+      event.target.id === "radiusMeters" ||
+      event.target.id === "latitude" ||
+      event.target.id === "longitude"
+    ) {
+      drawPreviewFence();
+    }
+  });
+
+  async function saveFence() {
+    const name = document.getElementById("fenceName").value.trim();
+    const centerLatitude = Number(document.getElementById("latitude").value);
+    const centerLongitude = Number(document.getElementById("longitude").value);
+    const radiusMeters = Number(document.getElementById("radiusMeters").value);
+
+    if (!name || !centerLatitude || !centerLongitude || !radiusMeters) {
+      alert("Please enter name, location, and radius.");
+      return;
+    }
+
+    const fence = {
+      name,
+      centerLatitude,
+      centerLongitude,
+      radiusMeters,
+      type: "round",
+      createdAt: new Date().toISOString()
+    };
+
+    const response = await fetch("/fences", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(fence)
+    });
+
+    const result = await response.json();
+
+    if (result.success) {
+      alert("Fence added successfully.");
+
+      document.getElementById("fenceName").value = "";
+      document.getElementById("latitude").value = "";
+      document.getElementById("longitude").value = "";
+      document.getElementById("radiusMeters").value = "";
+      document.getElementById("locationInfo").innerText = "No fence center selected.";
+
+      if (previewCircle) previewCircle.setMap(null);
+      if (previewMarker) previewMarker.setMap(null);
+
+      loadFences();
+    } else {
+      alert("Fence could not be saved.");
+    }
+  }
+
+  async function loadFences() {
+    fenceCircles.forEach(circle => circle.setMap(null));
+    fenceMarkers.forEach(marker => marker.setMap(null));
+
+    fenceCircles = [];
+    fenceMarkers = [];
+
+    const fenceList = document.getElementById("fenceList");
+    fenceList.innerHTML = "";
+
+    const response = await fetch("/fences");
+    const fences = await response.json();
+
+    fences.forEach(fence => {
+      const center = {
+        lat: Number(fence.centerLatitude),
+        lng: Number(fence.centerLongitude)
+      };
+
+      const circle = new google.maps.Circle({
+        map,
+        center,
+        radius: Number(fence.radiusMeters),
+        strokeColor: "#ff0000",
+        strokeOpacity: 0.8,
+        strokeWeight: 2,
+        fillColor: "#ff0000",
+        fillOpacity: 0.12
+      });
+
+      const marker = new google.maps.Marker({
+        map,
+        position: center,
+        title: fence.name
+      });
+
+      fenceCircles.push(circle);
+      fenceMarkers.push(marker);
+
+      const item = document.createElement("div");
+      item.className = "fence-item";
+      item.innerHTML = `
+        <strong>${fence.name}</strong><br>
+        Lat: ${fence.centerLatitude}<br>
+        Lng: ${fence.centerLongitude}<br>
+        Radius: ${fence.radiusMeters} meters<br>
+        <button class="danger" onclick="deleteFence('${fence.id}')">Delete Fence</button>
+      `;
+
+      fenceList.appendChild(item);
+    });
+  }
+
+  async function deleteFence(id) {
+    if (!confirm("Delete this fence?")) return;
+
+    await fetch(`/fences/${id}`, {
+      method: "DELETE"
+    });
+
+    loadFences();
+  }
+
+  async function loadAlerts() {
+    try {
+      const response = await fetch(`/alerts?deviceId=${TARGET_TRACKER_ID}&_=${Date.now()}`, { cache: "no-store" });
+      const alerts = await response.json();
+
+      const alertList = document.getElementById("alertList");
+      alertList.innerHTML = "";
+
+      alerts.slice(-5).reverse().forEach(alert => {
+        const item = document.createElement("div");
+        item.className = "alert-item";
+        item.innerHTML = `
+          <strong>${alert.event}</strong><br>
+          ${alert.message}<br>
+          Date: ${alert.date}<br>
+          Time: ${alert.time}<br>
+          Lat: ${alert.latitude}<br>
+          Lng: ${alert.longitude}
+        `;
+        alertList.appendChild(item);
+      });
+
+      const unseen = alerts.filter(a => !a.seen);
+
+      if (unseen.length > 0 && alerts.length !== lastAlertCount) {
+        const latest = unseen[unseen.length - 1];
+        showAlertBox(latest);
+        await fetch("/alerts/mark-seen", { method: "POST" });
+      }
+
+      lastAlertCount = alerts.length;
+
+    } catch (error) {
+      console.error("Failed to load alerts:", error);
+    }
+  }
+
+  function showAlertBox(alert) {
+    const box = document.getElementById("alertBox");
+
+    box.innerHTML = `
+      <strong>Geofence Alert</strong><br>
+      ${alert.message}<br>
+      ${alert.date} ${alert.time}<br>
+      Lat: ${alert.latitude}<br>
+      Lng: ${alert.longitude}
+    `;
+
+    box.style.display = "block";
+
+    setTimeout(() => {
+      box.style.display = "none";
+    }, 10000);
+  }
+</script>
+
+<script
+  async
+  defer
+  src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBhe4I73mMihF6EIBKETqZQwdbLVqJnkqw&libraries=places&callback=initMap">
+</script>
+
+</body>
+</html>

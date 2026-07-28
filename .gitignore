@@ -1,0 +1,12 @@
+node_modules/
+.env
+*.log
+
+gps_data.json
+gps_data_backup.json
+raw_tracker_logs.txt
+tracker-7026279086-trip-history.json.gz
+
+alerts.json
+fences.json
+geofence_report.json

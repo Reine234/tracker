@@ -1,0 +1,12 @@
+{
+  "name": "gps-tracker-listener",
+  "version": "1.0.0",
+  "main": "server.js",
+  "scripts": {
+    "listener": "node server.js",
+    "map": "node app.js"
+  },
+  "dependencies": {
+    "express": "^5.2.1"
+  }
+}
